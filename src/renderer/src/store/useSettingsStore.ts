@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { invoke } from '@tauri-apps/api/core'
 import { AppSettings } from '../types'
 
 interface SettingsState extends AppSettings {
@@ -17,6 +18,12 @@ const DEFAULT_SETTINGS: AppSettings = {
   proxyMode: 'direct'
 }
 
+const syncProxyMode = (mode: string): void => {
+  invoke('set_proxy_mode', { mode }).catch(() => {
+    /* main-thread proxy preference is optional */
+  })
+}
+
 export const useSettingsStore = create<SettingsState>()(
   persist(
     (set) => ({
@@ -24,18 +31,16 @@ export const useSettingsStore = create<SettingsState>()(
       updateSettings: (newSettings) => {
         set((state) => {
           const updated = { ...state, ...newSettings }
-          // If proxy mode changed, notify main process
+          // If proxy mode changed, notify the Rust side
           if (newSettings.proxyMode && newSettings.proxyMode !== state.proxyMode) {
-            // @ts-ignore: Electron IPC not typed in window
-            window.electron?.ipcRenderer.invoke('set-proxy-mode', newSettings.proxyMode)
+            syncProxyMode(newSettings.proxyMode)
           }
           return updated
         })
       },
       resetSettings: () => {
         set(DEFAULT_SETTINGS)
-        // @ts-ignore: Electron IPC not typed in window
-        window.electron?.ipcRenderer.invoke('set-proxy-mode', DEFAULT_SETTINGS.proxyMode)
+        syncProxyMode(DEFAULT_SETTINGS.proxyMode)
       }
     }),
     {
@@ -43,8 +48,7 @@ export const useSettingsStore = create<SettingsState>()(
       onRehydrateStorage: () => (state) => {
         // Sync proxy settings on app start
         if (state) {
-          // @ts-ignore: Electron IPC not typed in window
-          window.electron?.ipcRenderer.invoke('set-proxy-mode', state.proxyMode)
+          syncProxyMode(state.proxyMode)
         }
       }
     }
