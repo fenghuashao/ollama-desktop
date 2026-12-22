@@ -17,12 +17,17 @@ out
 !.vscode/settings.json
 .idea
 *.suo
-*.ntvs
+*.ntvs*
 *.njsproj
 *.sln
 *.sw?
 
-# Electron Builder
+# Rust / Tauri
+target/
+src-tauri/target/
+src-tauri/gen/schemas
+
+# Packaging
 release/
 dist-electron/
 
