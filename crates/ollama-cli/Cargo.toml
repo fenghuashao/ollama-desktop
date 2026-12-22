@@ -1,0 +1,19 @@
+[package]
+name = "ollama-desktop-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Command line interface and MCP server for Ollama Desktop"
+
+[[bin]]
+name = "ollama-desktop"
+path = "src/main.rs"
+
+[dependencies]
+ollama-core = { path = "../ollama-core" }
+clap = { version = "4", features = ["derive"] }
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
