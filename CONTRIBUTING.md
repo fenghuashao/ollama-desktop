@@ -48,6 +48,11 @@ This section guides you through submitting an enhancement suggestion for Ollama 
 - Prefer `const` over `let`.
 - Use `async`/`await` for async operations.
 
+### Rust Styleguide
+
+- Run `cargo fmt` and `cargo clippy -p ollama-core -p ollama-desktop-cli --all-targets -- -D warnings` before opening a PR.
+- Keep all Ollama HTTP / process logic in `crates/ollama-core`; the CLI and Tauri command layers stay thin.
+
 ## Additional Notes
 
 ### Issue and Pull Request Labels
