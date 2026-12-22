@@ -1,99 +1,164 @@
 # Ollama 桌面管理工具
 
-一款功能强大、用户友好的 Ollama 桌面管理应用程序，基于现代 Web 技术构建（Electron、React、TypeScript 和 Tailwind CSS）。
+一款轻量的 Ollama 桌面管理应用 + 命令行工具 + MCP Server，基于 **Rust** 构建（Tauri 2 桌面壳 + 共用核心库）。
+
+> 本仓库已从 Electron / React 迁移到 Rust 技术栈。旧的 Electron 入口保留在 `legacy/electron/`，可随时参考或回退。
 
 [English](./README.md) | [中文](./README_zh-CN.md)
 
-## ✨ 功能特性
+## ✨ 特性
 
-### 🤖 模型管理
+### 🖥️ 桌面应用（Tauri 2）
 
-- **轻松拉取**：直接从 Ollama 库中搜索并拉取模型，带有进度跟踪。
-- **详细查看**：查看模型详情，包括 Modelfile、模板、参数和许可证。
-- **生命周期控制**：轻松启动、停止、删除和复制模型。
-- **实时状态**：监控正在运行的模型和系统资源使用情况。
+- **模型管理**：搜索 / 拉取 / 详情查看 / 启停 / 删除 / 复制，实时展示运行中的模型。
+- **智能对话**：Markdown + 代码高亮，多会话管理，流式响应，中英双语界面。
+- **系统状态**：一键检测 Ollama 版本、兼容性、服务进程状态，可启动 / 停止 `ollama serve`。
+- **全面设置**：自定义 Ollama 地址、代理模式（直连 / 系统代理）、主题、字体大小。
+- **轻量**：不再自带 Chromium —— 界面复用系统 WebView，核心逻辑全部由 Rust 实现。
 
-### 💬 智能对话
+### ⌨️ CLI（面向人和 Agent）
 
-- **Markdown 支持**：完全支持 GFM 的 Markdown 渲染。
-- **代码高亮**：代码块语法高亮，支持一键复制。
-- **会话管理**：创建多个聊天会话，在它们之间切换并管理历史记录。
-- **流式响应**：来自 Ollama 模型的实时流式响应。
-- **多语言界面**：原生支持英文和中文（默认：中文）。
+- 覆盖全部桌面端能力：`status` / `models` / `chat` / `service` / `config` / `sessions`。
+- 全局 `--json` 输出 `{"ok":true,"data":...}`，出错时输出 `{"ok":false,"error":{"code","message"}}` 并使用非零退出码。
+- 支持管道输入（`echo "你好" | ollama-desktop chat --model llama3.2`）与交互式 REPL。
+- 不依赖桌面环境，可单独分发。
 
-### ⚙️ 全面设置
+### 🤖 MCP Server（Model Context Protocol）
 
-- **连接控制**：配置自定义 Ollama API 端点。
-- **代理管理**：在直连（绕过代理）和系统代理模式之间切换，以解决 VPN/localhost 问题。
-- **外观定制**：
-  - 支持浅色/深色/跟随系统主题。
-  - 可调节字体大小。
-- **系统监控**：可配置的兼容性检查和状态更新。
+- `ollama-desktop mcp` 以 stdio 方式启动一个 MCP Server，可直接挂载到 Claude Desktop / Cursor / Claude Code 等支持 MCP 的 Agent。
+- 暴露 13 个工具：`ollama_status`、`ollama_list_models`、`ollama_show_model`、`ollama_pull_model`、`ollama_delete_model`、`ollama_copy_model`、`ollama_list_running_models`、`ollama_start_model`、`ollama_stop_model`、`ollama_chat`、`ollama_service`、`ollama_config_get`、`ollama_config_set`。
+
+## 🧱 架构
+
+```
+┌──────────────────────────┐      ┌──────────────────────────┐
+│  桌面应用 (Tauri 2)      │      │  CLI / MCP Server        │
+│  React UI (系统 WebView)  │      │  clap + stdio JSON-RPC   │
+│         │ invoke         │      │         │                │
+│         ▼                │      │         ▼                │
+│  src-tauri 命令层        │      │  crates/ollama-cli       │
+└──────────┬───────────────┘      └──────────┬───────────────┘
+           │                                 │
+           └──────────────┬──────────────────┘
+                          ▼
+             ┌──────────────────────────┐
+             │   crates/ollama-core     │
+             │  Ollama HTTP 客户端       │
+             │  模型生命周期 / 流式对话   │
+             │  配置 / 会话 / 服务进程    │
+             └────────────┬─────────────┘
+                          ▼
+                 Ollama REST API (:11434)
+```
 
 ## 🚀 快速开始
 
 ### 前置要求
 
-- **Node.js**：建议 v18 或更高版本。
-- **Ollama**：必须安装并运行（默认：`http://localhost:11434`）。
-  - [下载 Ollama](https://ollama.com/download)
+- **Rust** stable（`rustup` 安装）
+- **Node.js** 20+（仅构建桌面端前端需要）
+- **Ollama** 已安装并运行（默认 `http://127.0.0.1:11434`）
 
-### 安装
-
-1. 克隆仓库
-
-   ```bash
-   git clone <repository-url>
-   cd ollama-desktop
-   ```
-
-2. 安装依赖
-   ```bash
-   npm install
-   ```
-
-### 开发
-
-在开发模式下启动应用程序（支持热重载）：
+### 开发桌面端
 
 ```bash
-npm run dev
+npm install
+npm run tauri:dev
 ```
 
-### 构建
-
-构建生产环境应用程序：
+### 构建桌面端
 
 ```bash
-# macOS
-npm run build:mac
-
-# Windows
-npm run build:win
-
-# Linux
-npm run build:linux
+npm run tauri:build
+# 产物在 src-tauri/target/release/bundle/
 ```
 
-## 🛠️ 技术栈
+Linux 需要先安装 Tauri 的系统依赖：
 
-- **核心**: [Electron](https://www.electronjs.org/), [React](https://react.dev/), [TypeScript](https://www.typescriptlang.org/)
-- **样式**: [Tailwind CSS](https://tailwindcss.com/), [Lucide React](https://lucide.dev/) (图标)
-- **状态管理**: [Zustand](https://github.com/pmndrs/zustand)
-- **国际化**: [i18next](https://www.i18next.com/)
-- **构建工具**: [Electron Vite](https://electron-vite.org/)
-- **Markdown 渲染**: [React Markdown](https://github.com/remarkjs/react-markdown), [React Syntax Highlighter](https://github.com/react-syntax-highlighter/react-syntax-highlighter)
+```bash
+sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev \
+  libayatana-appindicator3-dev librsvg2-dev patchelf
+```
+
+### 构建 CLI
+
+```bash
+cargo build --release -p ollama-desktop-cli
+# 产物：target/release/ollama-desktop
+```
+
+### 运行测试
+
+```bash
+cargo test -p ollama-core   # 核心库单测（内置 mock Ollama）
+bash scripts/smoke.sh       # CLI + MCP 端到端冒烟测试
+```
+
+## ⌨️ CLI 速查
+
+```bash
+ollama-desktop status                              # 服务是否可达、版本、兼容性
+ollama-desktop models list                         # 本地模型列表
+ollama-desktop models list --json                  # 机器可读输出
+ollama-desktop models show llama3.2                # 模型详情
+ollama-desktop models pull qwen2.5:7b              # 拉取模型
+ollama-desktop models rm qwen2.5:7b                # 删除模型
+ollama-desktop models ps                           # 运行中的模型
+ollama-desktop models start llama3.2               # 加载到内存
+ollama-desktop models stop llama3.2                # 从内存卸载
+ollama-desktop chat --model llama3.2 "介绍一下你自己"
+echo "总结一下这个项目" | ollama-desktop chat --model llama3.2
+ollama-desktop chat --session work --model llama3.2 "继续刚才的话题"
+ollama-desktop service check|start|stop             # 管理 ollama 进程
+ollama-desktop config get|set                      # 读取 / 修改设置
+ollama-desktop mcp                                 # 启动 MCP stdio server
+```
+
+全局参数：`--host <url>`（覆盖配置）、`--json`（机器可读输出）、`--quiet`。
+
+退出码：`0` 成功 / `1` 一般错误 / `3` 无法连接 Ollama。
+
+更完整的命令与返回结构见 [docs/CLI.md](./docs/CLI.md)。
+
+## 🤖 接入 MCP（示例）
+
+在 Claude Desktop / Cursor 等客户端的 MCP 配置中加入：
+
+```json
+{
+  "mcpServers": {
+    "ollama-desktop": {
+      "command": "/path/to/ollama-desktop",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+可选：用 `--host http://127.0.0.1:11434` 指定 Ollama 地址，或在 `OLLAMA_DESKTOP_HOST` 环境变量中配置。
 
 ## 📂 项目结构
 
-- `src/main`: Electron 主进程（窗口创建、IPC 处理）
-- `src/preload`: Electron 预加载脚本（主进程和渲染进程之间的安全桥梁）
-- `src/renderer`: React 前端应用程序
-  - `src/api`: API 客户端（Ollama API 集成）
-  - `src/components`: 可复用的 UI 组件
-  - `src/pages`: 主要应用视图（聊天、模型、设置）
-  - `src/store`: 全局状态管理
-  - `src/i18n`: 本地化配置
+```
+crates/
+  ollama-core/        # 共用核心库：Ollama 客户端、模型、对话、配置、服务进程
+  ollama-cli/         # 命令行工具 + MCP Server（二进制名 ollama-desktop）
+src-tauri/            # Tauri 2 桌面壳：命令层、窗口配置、图标
+src/renderer/         # React 前端（复用原有界面，仅 API 层改为 invoke）
+legacy/electron/      # 迁移前的 Electron 主进程 / 预加载 / 构建配置
+scripts/              # mock Ollama 服务与冒烟测试
+docs/                 # CLI 与架构文档
+```
+
+## 🔄 从 Electron 迁移
+
+| 方面 | Electron 版本 | Rust 版本 |
+| --- | --- | --- |
+| 运行时 | Chromium + Node.js | 系统 WebView + Rust |
+| 安装包 | Windows 95.8MB / macOS 111MB | 仅 Rust 二进制 + 静态资源 |
+| 核心逻辑 | 渲染进程 TypeScript + 主进程 IPC | `ollama-core`（Rust） |
+| 命令行 | 无 | `ollama-desktop` CLI |
+| Agent 集成 | 无 | MCP stdio server |
 
 ## 📄 许可证
 
