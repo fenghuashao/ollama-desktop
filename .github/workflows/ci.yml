@@ -7,29 +7,82 @@ on:
     branches: ['main', 'master']
 
 jobs:
-  build:
-    name: Build and Lint
+  rust:
+    name: Rust core + CLI
     runs-on: ubuntu-latest
-
-    strategy:
-      matrix:
-        node-version: [18.x]
-
     steps:
       - uses: actions/checkout@v4
 
-      - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
         with:
-          node-version: ${{ matrix.node-version }}
-          cache: 'npm'
+          components: rustfmt, clippy
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
 
-      - name: Run Linter
-        run: npm run lint
+      - name: Check formatting
+        run: cargo fmt --all -- --check
 
-      - name: Build Project
-        # This runs typecheck and electron-vite build
-        run: npm run build
+      - name: Clippy
+        run: cargo clippy -p ollama-core -p ollama-desktop-cli --all-targets -- -D warnings
+
+      - name: Test core
+        run: cargo test -p ollama-core
+
+      - name: Smoke test CLI + MCP
+        run: bash scripts/smoke.sh
+
+  web:
+    name: Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run typecheck
+
+      - run: npm run lint
+
+      - run: npm run build:web
+
+  desktop:
+    name: Desktop app (${{ matrix.os }})
+    needs: [web]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - run: npm ci
+
+      - run: npm run build:web
+
+      - name: Check desktop crate
+        run: cargo check -p ollama-desktop-app

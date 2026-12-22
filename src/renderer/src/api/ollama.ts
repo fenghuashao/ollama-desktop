@@ -1,4 +1,5 @@
-import axios, { AxiosInstance, AxiosResponse } from 'axios'
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import semver from 'semver'
 import {
   OllamaModel,
@@ -8,81 +9,39 @@ import {
   VersionInfo
 } from '../types'
 
-const DEFAULT_HOST = 'http://127.0.0.1:11434'
-
 const COMPATIBILITY_CONFIG: VersionCompatibility = {
   minVersion: '0.1.0',
   supportedFeatures: {
     streaming: { minVersion: '0.1.5' },
     json_mode: { minVersion: '0.1.20' },
     function_calling: { minVersion: '0.2.0' },
-    create_model: { minVersion: '0.0.0' }, // Base feature
+    create_model: { minVersion: '0.0.0' },
     pull_model: { minVersion: '0.0.0' },
     delete_model: { minVersion: '0.0.0' }
   }
 }
 
+type ChatMessage = { role: string; content: string }
+
+type ChunkPayload = { streamId: string; content: string }
+
+/**
+ * Thin renderer-side facade over the Rust core.
+ * Every call goes through a Tauri command, so all HTTP/resource handling stays in Rust.
+ */
 export class OllamaAPI {
-  private client: AxiosInstance
-  private host: string
-
-  constructor(host: string = DEFAULT_HOST) {
-    this.host = host
-    this.client = axios.create({
-      baseURL: host,
-      headers: {
-        'Content-Type': 'application/json'
-      }
-    })
-
-    // Add interceptor for better error messages
-    this.client.interceptors.response.use(
-      (response) => response,
-      (error) => {
-        if (error.message === 'Network Error') {
-          error.message =
-            '无法连接到 Ollama 服务。请前往“系统状态”页面启动服务，或确保 Ollama 已在后台运行。'
-        }
-        return Promise.reject(error)
-      }
-    )
-  }
-
-  updateHost(host: string): void {
-    this.host = host
-    this.client.defaults.baseURL = host
+  async updateHost(host: string): Promise<void> {
+    await invoke('update_host', { host })
   }
 
   async getVersion(): Promise<VersionInfo> {
-    try {
-      const response = await this.client.get('/api/version')
-      return response.data
-    } catch (error) {
-      console.error('Failed to get version:', error)
-      throw error
-    }
+    const version = await invoke<string>('get_version')
+    return { version }
   }
 
   async checkSystemStatus(): Promise<SystemStatus> {
     try {
-      const versionInfo = await this.getVersion()
-      const version = versionInfo.version
-      const compatibility = this.checkCompatibility(version)
-      const supportedFeatures = this.getSupportedFeatures(version)
-
-      // Note: Ollama doesn't provide CPU/Memory usage via API yet.
-      // This would require a separate system monitor or a different API if added.
-      // For now we mock resource usage or leave it as placeholder.
-
-      return {
-        isRunning: true,
-        version,
-        memoryUsage: 0, // Placeholder
-        cpuUsage: 0, // Placeholder
-        lastChecked: Date.now(),
-        compatibility,
-        supportedFeatures
-      }
+      return await invoke<SystemStatus>('check_system_status')
     } catch {
       return {
         isRunning: false,
@@ -98,25 +57,19 @@ export class OllamaAPI {
 
   checkCompatibility(version: string): CompatibilityLevel {
     if (!semver.valid(version)) {
-      // Handle non-semver versions (e.g. dev builds) carefully, assume compatible or outdated
       return 'outdated'
     }
-
     if (semver.lt(version, COMPATIBILITY_CONFIG.minVersion)) {
       return 'incompatible'
     }
-
-    // Check if version is significantly old (arbitrary logic, e.g., < 0.1.20)
     if (semver.lt(version, '0.1.20')) {
       return 'outdated'
     }
-
     return 'compatible'
   }
 
   getSupportedFeatures(version: string): string[] {
     if (!semver.valid(version)) return []
-
     return Object.keys(COMPATIBILITY_CONFIG.supportedFeatures).filter((feature) => {
       const config = COMPATIBILITY_CONFIG.supportedFeatures[feature]
       return semver.gte(version, config.minVersion)
@@ -124,121 +77,67 @@ export class OllamaAPI {
   }
 
   async getModels(): Promise<OllamaModel[]> {
-    const response = await this.client.get('/api/tags')
-    return response.data.models
+    return invoke<OllamaModel[]>('get_models')
   }
 
-  async pullModel(name: string, stream: boolean = false): Promise<AxiosResponse> {
-    return this.client.post('/api/pull', { name, stream })
+  async pullModel(name: string, _stream = false): Promise<void> {
+    await invoke('pull_model', { name })
   }
 
-  async deleteModel(name: string): Promise<AxiosResponse> {
-    return this.client.delete('/api/delete', { data: { name } })
+  async deleteModel(name: string): Promise<void> {
+    await invoke('delete_model', { name })
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  async showModel(name: string): Promise<any> {
-    const response = await this.client.post('/api/show', { name })
-    return response.data
+  async showModel(name: string): Promise<unknown> {
+    return invoke('show_model', { name })
   }
 
-  async copyModel(source: string, destination: string): Promise<AxiosResponse> {
-    return this.client.post('/api/copy', { source, destination })
+  async copyModel(source: string, destination: string): Promise<void> {
+    await invoke('copy_model', { source, destination })
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  async listRunningModels(): Promise<any> {
+  async listRunningModels(): Promise<{ models: { name: string; model: string }[] }> {
     try {
-      const response = await this.client.get('/api/ps')
-      return response.data
-    } catch (error) {
-      // Fallback for older Ollama versions that don't support /api/ps
-      console.warn('Failed to list running models:', error)
+      const models = await invoke<{ name: string; model: string }[]>('list_running_models')
+      return { models }
+    } catch {
       return { models: [] }
     }
   }
 
-  // Ollama doesn't have explicit start/stop model endpoints in the API.
-  // Models are loaded on demand when chat/generate is called.
-  // To "stop" a model (unload it from memory), we can generate an empty request with keep_alive=0
   async stopModel(model: string): Promise<void> {
-    try {
-      await this.client.post('/api/chat', {
-        model,
-        messages: [],
-        keep_alive: 0
-      })
-    } catch (error) {
-      console.error('Failed to stop model:', error)
-    }
+    await invoke('stop_model', { name: model })
   }
 
-  // To "start" a model (preload it), we can send an empty request with keep_alive=-1 (indefinite) or default
   async startModel(model: string): Promise<void> {
-    try {
-      await this.client.post('/api/chat', {
-        model,
-        messages: []
-        // Just loading it
-      })
-    } catch (error) {
-      console.error('Failed to start model:', error)
-    }
+    await invoke('start_model', { name: model })
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  async chat(model: string, messages: any[], stream: boolean = false): Promise<AxiosResponse> {
-    return this.client.post('/api/chat', {
-      model,
-      messages,
-      stream
-    })
+  async chat(model: string, messages: ChatMessage[]): Promise<{ message: { role: string; content: string } }> {
+    const content = await invoke<string>('chat_once', { model, messages })
+    return { message: { role: 'assistant', content } }
   }
 
-  // Helper for streaming response
   async streamChat(
     model: string,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    messages: any[],
+    messages: ChatMessage[],
     onChunk: (content: string) => void
   ): Promise<void> {
-    try {
-      const response = await fetch(`${this.host}/api/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, messages, stream: true })
-      })
+    const streamId =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random()}`
 
-      if (!response.body) throw new Error('No response body')
-
-      const reader = response.body.getReader()
-      const decoder = new TextDecoder()
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        const chunk = decoder.decode(value, { stream: true })
-        // Ollama sends multiple JSON objects in one chunk sometimes
-        const lines = chunk.split('\n').filter((line) => line.trim() !== '')
-
-        for (const line of lines) {
-          try {
-            const json = JSON.parse(line)
-            if (json.message && json.message.content) {
-              onChunk(json.message.content)
-            }
-            if (json.done) {
-              return
-            }
-          } catch {
-            console.warn('Failed to parse chunk:', line)
-          }
-        }
+    const unlisten = await listen<ChunkPayload>('chat://chunk', (event) => {
+      if (event.payload.streamId === streamId) {
+        onChunk(event.payload.content)
       }
-    } catch (error) {
-      console.error('Streaming error:', error)
-      throw error
+    })
+
+    try {
+      await invoke('chat_stream', { model, messages, streamId })
+    } finally {
+      unlisten()
     }
   }
 }

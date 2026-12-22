@@ -1,99 +1,94 @@
-# Ollama Desktop Manager
+# Ollama Desktop
+
+A lightweight desktop manager, CLI and MCP server for Ollama — built in **Rust** (Tauri 2 desktop shell + shared core crate).
+
+> This repository migrated from Electron / React to a Rust stack. The old Electron entry points are kept in `legacy/electron/`.
 
 [English](./README.md) | [中文](./README_zh-CN.md)
 
-A powerful, user-friendly desktop management application for Ollama, built with modern web technologies (Electron, React, TypeScript, and Tailwind CSS).
-
 ## ✨ Features
 
-### 🤖 Model Management
+### 🖥️ Desktop app (Tauri 2)
 
-- **Easy Pulling**: Search and pull models directly from the Ollama library with progress tracking.
-- **Detailed Inspection**: View model details including Modelfile, Template, Parameters, and License.
-- **Life Cycle Control**: Start, stop, delete, and copy models with ease.
-- **Real-time Status**: Monitor running models and system resource usage.
+- **Model management**: search / pull / inspect / load / unload / delete / copy, with live running-model status.
+- **Chat**: Markdown + syntax highlighting, multiple sessions, streaming responses, English/Chinese UI.
+- **System status**: Ollama version, compatibility, service process state, start/stop `ollama serve`.
+- **Settings**: custom Ollama host, proxy mode, theme, font size.
+- **Small**: no bundled Chromium — the UI reuses the system WebView and all logic lives in Rust.
 
-### 💬 Intelligent Chat
+### ⌨️ CLI (human- and agent-friendly)
 
-- **Markdown Support**: Full Markdown rendering with GFM support.
-- **Code Highlighting**: Syntax highlighting for code blocks with one-click copy.
-- **Session Management**: Create multiple chat sessions, switch between them, and manage history.
-- **Streaming Response**: Real-time streaming responses from Ollama models.
-- **Multilingual UI**: Native support for English and Chinese (Default: Chinese).
+- Full feature parity: `status` / `models` / `chat` / `service` / `config` / `sessions`.
+- Global `--json` flag prints `{"ok":true,"data":...}` or `{"ok":false,"error":{"code","message"}}` with non-zero exit codes.
+- Pipes and interactive REPL supported.
+- Works headless — no desktop environment required.
 
-### ⚙️ Comprehensive Settings
+### 🤖 MCP server
 
-- **Connection Control**: Configure custom Ollama API endpoints.
-- **Proxy Management**: Switch between Direct Connection (bypass proxy) and System Proxy modes to resolve VPN/localhost issues.
-- **Appearance Customization**:
-  - Light/Dark/System theme support.
-  - Adjustable font sizes.
-- **System Monitoring**: Configurable compatibility checks and status updates.
+- `ollama-desktop mcp` runs a stdio MCP server ready for Claude Desktop / Cursor / Claude Code.
+- Exposes 13 tools: `ollama_status`, `ollama_list_models`, `ollama_show_model`, `ollama_pull_model`, `ollama_delete_model`, `ollama_copy_model`, `ollama_list_running_models`, `ollama_start_model`, `ollama_stop_model`, `ollama_chat`, `ollama_service`, `ollama_config_get`, `ollama_config_set`.
 
-## 🚀 Getting Started
+## 🧱 Architecture
 
-### Prerequisites
-
-- **Node.js**: v18 or later recommended.
-- **Ollama**: Must be installed and running (Default: `http://localhost:11434`).
-  - [Download Ollama](https://ollama.com/download)
-
-### Installation
-
-1. Clone the repository
-
-   ```bash
-   git clone <repository-url>
-   cd ollama-desktop
-   ```
-
-2. Install dependencies
-   ```bash
-   npm install
-   ```
-
-### Development
-
-Start the app in development mode with hot reload:
-
-```bash
-npm run dev
+```
+Desktop app (Tauri 2)                 CLI / MCP server
+React UI (system WebView)             clap + stdio JSON-RPC
+        │ invoke                              │
+        ▼                                     ▼
+   src-tauri commands              crates/ollama-cli
+        └───────────────┬─────────────────────┘
+                        ▼
+              crates/ollama-core
+     Ollama HTTP client · model lifecycle
+     streaming chat · config · sessions · service
+                        ▼
+              Ollama REST API (:11434)
 ```
 
-### Build
+## 🚀 Quick start
 
-Build the application for production:
+Requirements: Rust stable, Node.js 20+ (desktop frontend only), Ollama running on `http://127.0.0.1:11434`.
 
 ```bash
-# For macOS
-npm run build:mac
+# desktop app
+npm install
+npm run tauri:dev
+npm run tauri:build
 
-# For Windows
-npm run build:win
+# CLI
+cargo build --release -p ollama-desktop-cli   # -> target/release/ollama-desktop
 
-# For Linux
-npm run build:linux
+# tests
+cargo test -p ollama-core
+bash scripts/smoke.sh
 ```
 
-## 🛠️ Tech Stack
+## ⌨️ CLI cheat sheet
 
-- **Core**: [Electron](https://www.electronjs.org/), [React](https://react.dev/), [TypeScript](https://www.typescriptlang.org/)
-- **Styling**: [Tailwind CSS](https://tailwindcss.com/), [Lucide React](https://lucide.dev/) (Icons)
-- **State Management**: [Zustand](https://github.com/pmndrs/zustand)
-- **Internationalization**: [i18next](https://www.i18next.com/)
-- **Build Tool**: [Electron Vite](https://electron-vite.org/)
-- **Markdown Rendering**: [React Markdown](https://github.com/remarkjs/react-markdown), [React Syntax Highlighter](https://github.com/react-syntax-highlighter/react-syntax-highlighter)
+```bash
+ollama-desktop status
+ollama-desktop models list --json
+ollama-desktop models show llama3.2
+ollama-desktop models pull qwen2.5:7b
+ollama-desktop chat --model llama3.2 "hello"
+echo "summarise this repo" | ollama-desktop chat --model llama3.2
+ollama-desktop mcp
+```
 
-## 📂 Project Structure
+See [docs/CLI.md](./docs/CLI.md) for the complete reference.
 
-- `src/main`: Electron main process (Window creation, IPC handling)
-- `src/preload`: Electron preload scripts (Secure bridge between Main and Renderer)
-- `src/renderer`: React frontend application
-  - `src/api`: API clients (Ollama API integration)
-  - `src/components`: Reusable UI components
-  - `src/pages`: Main application views (Chat, Models, Settings)
-  - `src/store`: Global state management
-  - `src/i18n`: Localization configuration
+## 🤖 MCP setup
+
+```json
+{
+  "mcpServers": {
+    "ollama-desktop": {
+      "command": "/path/to/ollama-desktop",
+      "args": ["mcp"]
+    }
+  }
+}
+```
 
 ## 📄 License
 
