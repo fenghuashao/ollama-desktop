@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { invoke } from '@tauri-apps/api/core'
 import { SystemStatus } from '../types'
 import { ollamaAPI } from '../api/ollama'
 
@@ -25,14 +26,12 @@ export const useStatusStore = create<StatusState>((set) => ({
   isProcessRunning: false,
   checkStatus: async () => {
     let status = await ollamaAPI.checkSystemStatus()
-    // @ts-ignore: Electron API
-    const isProcessRunning = await window.api.ollama.checkProcess()
+    const isProcessRunning = await invoke<boolean>('check_process')
 
     // If API is down but we want to show version info if available
     if (!status.isRunning && status.version === 'unknown') {
       try {
-        // @ts-ignore: Electron API
-        const cliVersion = await window.api.ollama.getVersion()
+        const cliVersion = await invoke<string>('get_cli_version')
         if (cliVersion && cliVersion !== 'unknown') {
           status = {
             ...status,
@@ -49,8 +48,7 @@ export const useStatusStore = create<StatusState>((set) => ({
     set({ status, isProcessRunning })
   },
   startService: async () => {
-    // @ts-ignore: Electron API
-    const result = await window.api.ollama.startService()
+    const result = await invoke<{ success: boolean; error?: string }>('start_service')
     if (result.success) {
       set({ isProcessRunning: true })
       // Poll for API availability
@@ -67,8 +65,7 @@ export const useStatusStore = create<StatusState>((set) => ({
     return result
   },
   stopService: async () => {
-    // @ts-ignore: Electron API
-    const result = await window.api.ollama.stopService()
+    const result = await invoke<{ success: boolean; error?: string }>('stop_service')
     if (result.success) {
       set((state) => ({
         isProcessRunning: false,
