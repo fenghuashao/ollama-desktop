@@ -1,13 +1,22 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { invoke } from '@tauri-apps/api/core'
 
 function Versions(): React.JSX.Element {
-  const [versions] = useState(window.electron.process.versions)
+  const [versions, setVersions] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    invoke<Record<string, string>>('get_app_versions')
+      .then(setVersions)
+      .catch(() => {})
+  }, [])
 
   return (
     <ul className="versions">
-      <li className="electron-version">Electron v{versions.electron}</li>
-      <li className="chrome-version">Chromium v{versions.chrome}</li>
-      <li className="node-version">Node v{versions.node}</li>
+      {Object.entries(versions).map(([name, version]) => (
+        <li key={name}>
+          {name} v{version}
+        </li>
+      ))}
     </ul>
   )
 }
